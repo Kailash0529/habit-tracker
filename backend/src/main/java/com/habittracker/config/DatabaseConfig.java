@@ -10,6 +10,8 @@ import org.springframework.context.annotation.Profile;
 
 import javax.sql.DataSource;
 import java.net.URI;
+import java.util.Arrays;
+import java.util.stream.Collectors;
 
 @Configuration
 @Profile("prod")
@@ -39,23 +41,48 @@ public class DatabaseConfig {
         HikariConfig config = new HikariConfig();
         config.setDriverClassName("org.postgresql.Driver");
 
-        String jdbcUrl;
+        ParsedConnection parsed = parseConnectionUrl(
+                rawUrl, defaultUsername, defaultPassword, defaultHost, defaultPort, defaultDatabase);
+
+        config.setJdbcUrl(parsed.jdbcUrl());
+        config.setUsername(parsed.username());
+        config.setPassword(parsed.password());
+        config.setMaximumPoolSize(10);
+        config.setMinimumIdle(0);
+        config.setIdleTimeout(120000);
+        config.setMaxLifetime(300000);
+        config.setConnectionTimeout(20000);
+
+        return new HikariDataSource(config);
+    }
+
+    record ParsedConnection(String jdbcUrl, String username, String password) {}
+
+    static ParsedConnection parseConnectionUrl(
+            String rawUrl,
+            String defaultUsername,
+            String defaultPassword,
+            String defaultHost,
+            int defaultPort,
+            String defaultDatabase) {
+        String trimmedUrl = rawUrl != null ? rawUrl.trim() : "";
         String username = defaultUsername;
         String password = defaultPassword;
+        String jdbcUrl;
 
-        if (rawUrl != null && (rawUrl.startsWith("postgres://") || rawUrl.startsWith("postgresql://"))) {
+        if (trimmedUrl.startsWith("postgres://") || trimmedUrl.startsWith("postgresql://")) {
             try {
                 // Convert postgres:// or postgresql:// URI format into valid JDBC format
-                String httpEquivalent = rawUrl.replaceFirst("^postgres(ql)?://", "http://");
+                String httpEquivalent = trimmedUrl.replaceFirst("^postgres(ql)?://", "http://");
                 URI uri = new URI(httpEquivalent);
 
                 String host = uri.getHost();
                 int port = uri.getPort() != -1 ? uri.getPort() : 5432;
-                String path = uri.getPath(); // e.g. /habittracker
-                String query = uri.getQuery();
+                String path = uri.getPath(); // e.g. /neondb
+                String query = sanitizeQuery(uri.getQuery());
 
                 jdbcUrl = "jdbc:postgresql://" + host + ":" + port + path;
-                if (query != null && !query.isEmpty()) {
+                if (!query.isEmpty()) {
                     jdbcUrl += "?" + query;
                 }
 
@@ -69,24 +96,24 @@ public class DatabaseConfig {
                     }
                 }
             } catch (Exception e) {
-                jdbcUrl = rawUrl;
+                jdbcUrl = trimmedUrl;
             }
-        } else if (rawUrl != null && rawUrl.startsWith("jdbc:")) {
-            jdbcUrl = rawUrl;
+        } else if (trimmedUrl.startsWith("jdbc:")) {
+            jdbcUrl = trimmedUrl;
         } else {
             jdbcUrl = "jdbc:postgresql://" + defaultHost + ":" + defaultPort + "/" + defaultDatabase;
         }
 
-        config.setJdbcUrl(jdbcUrl);
-        config.setUsername(username);
-        config.setPassword(password);
-        config.setMaximumPoolSize(10);
-        config.setMinimumIdle(1);
-        config.setKeepaliveTime(60000);
-        config.setIdleTimeout(300000);
-        config.setMaxLifetime(600000);
-        config.setConnectionTimeout(15000);
+        return new ParsedConnection(jdbcUrl, username, password);
+    }
 
-        return new HikariDataSource(config);
+    private static String sanitizeQuery(String query) {
+        if (query == null || query.isEmpty()) {
+            return "";
+        }
+        // pgjdbc does not use libpq's channel_binding parameter; keeping sslmode=require is sufficient
+        return Arrays.stream(query.split("&"))
+                .filter(param -> !param.isEmpty() && !param.startsWith("channel_binding="))
+                .collect(Collectors.joining("&"));
     }
 }

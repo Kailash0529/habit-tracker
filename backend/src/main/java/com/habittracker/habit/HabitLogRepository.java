@@ -15,6 +15,8 @@ public interface HabitLogRepository extends JpaRepository<HabitLog, Long> {
 
     List<HabitLog> findAllByHabitIdOrderByLogDateAsc(Long habitId);
 
+    List<HabitLog> findAllByHabitIdInOrderByLogDateAsc(Collection<Long> habitIds);
+
     List<HabitLog> findAllByHabitIdAndLogDateBetweenOrderByLogDateAsc(Long habitId, LocalDate from, LocalDate to);
 
     List<HabitLog> findAllByHabitIdInAndLogDate(Collection<Long> habitIds, LocalDate logDate);

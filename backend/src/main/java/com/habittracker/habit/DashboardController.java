@@ -1,5 +1,6 @@
 package com.habittracker.habit;
 
+import com.habittracker.common.TimezoneUtils;
 import com.habittracker.common.dto.ApiResponse;
 import com.habittracker.habit.dto.DashboardSummaryDto;
 import com.habittracker.habit.dto.HeatmapResponseDto;
@@ -11,6 +12,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,8 +32,9 @@ public class DashboardController {
     @Operation(summary = "Get dashboard summary", description = "Retrieves today's habit statuses, streak counts, and weekly overview")
     public ResponseEntity<ApiResponse<DashboardSummaryDto>> getDashboardSummary(
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestParam(required = false) String timezone) {
-        ZoneId zoneId = parseZoneId(timezone);
+            @RequestParam(required = false) String timezone,
+            @RequestHeader(value = "X-Timezone", required = false) String headerTimezone) {
+        ZoneId zoneId = TimezoneUtils.resolveZoneId(timezone, headerTimezone);
         DashboardSummaryDto summary = habitLogService.getDashboardSummary(principal.getId(), zoneId);
         return ResponseEntity.ok(ApiResponse.ok(summary));
     }
@@ -42,20 +45,10 @@ public class DashboardController {
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) String timezone) {
-        ZoneId zoneId = parseZoneId(timezone);
+            @RequestParam(required = false) String timezone,
+            @RequestHeader(value = "X-Timezone", required = false) String headerTimezone) {
+        ZoneId zoneId = TimezoneUtils.resolveZoneId(timezone, headerTimezone);
         HeatmapResponseDto heatmap = habitLogService.getDashboardHeatmap(principal.getId(), from, to, zoneId);
         return ResponseEntity.ok(ApiResponse.ok(heatmap));
-    }
-
-    private ZoneId parseZoneId(String tz) {
-        if (tz == null || tz.trim().isEmpty()) {
-            return ZoneId.systemDefault();
-        }
-        try {
-            return ZoneId.of(tz);
-        } catch (Exception e) {
-            return ZoneId.systemDefault();
-        }
     }
 }

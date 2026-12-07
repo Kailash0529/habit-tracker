@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../api/client';
 import { Activity, Lock, Mail, User, AlertCircle, ArrowRight } from 'lucide-react';
 
 export const AuthPage: React.FC = () => {
@@ -9,6 +10,21 @@ export const AuthPage: React.FC = () => {
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+  const [isSlowRequest, setIsSlowRequest] = useState<boolean>(false);
+
+  // Pre-warm sleeping backend while user enters credentials
+  useEffect(() => {
+    api.health().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!isLoading) {
+      setIsSlowRequest(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setIsSlowRequest(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, [isLoading]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,6 +169,12 @@ export const AuthPage: React.FC = () => {
                 </>
               )}
             </button>
+
+            {isSlowRequest && (
+              <p className="text-xs text-center text-slate-400 pt-1">
+                Server is waking up — first request may take a few seconds...
+              </p>
+            )}
           </form>
         </div>
       </div>

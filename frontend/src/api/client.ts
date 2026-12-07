@@ -1,6 +1,23 @@
 // API Client with JWT authorization handling
 
-const API_BASE = (import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api/v1` : '/api/v1');
+const RENDER_API_URL = 'https://habit-tracker-api-u2d1.onrender.com';
+
+function resolveApiBase(): string {
+  if (import.meta.env.VITE_API_URL) {
+    return `${import.meta.env.VITE_API_URL}/api/v1`;
+  }
+  // Bypass Vercel rewrite proxy timeouts in production by calling Render directly (CORS is enabled)
+  if (
+    import.meta.env.PROD &&
+    typeof window !== 'undefined' &&
+    !['localhost', '127.0.0.1'].includes(window.location.hostname)
+  ) {
+    return `${RENDER_API_URL}/api/v1`;
+  }
+  return '/api/v1';
+}
+
+const API_BASE = resolveApiBase();
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -93,6 +110,26 @@ export interface DashboardSummary {
   weeklyOverview: DaySummary[];
 }
 
+export class ApiError extends Error {
+  status?: number;
+  isRetryable: boolean;
+
+  constructor(message: string, status?: number, isRetryable = false) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.isRetryable = isRetryable;
+  }
+}
+
+export function getClientTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
 export function getToken(): string | null {
   return localStorage.getItem('token');
 }
@@ -105,40 +142,112 @@ export function removeToken(): void {
   localStorage.removeItem('token');
 }
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
-  const headers = new Headers(options.headers || {});
-  headers.set('Content-Type', 'application/json');
+const RETRYABLE_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504]);
+const DEFAULT_TIMEOUT_MS = 30000;
 
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    ...options,
-    headers,
-  });
+interface RequestConfig {
+  maxRetries?: number;
+  timeoutMs?: number;
+}
 
-  const data = await response.json().catch(() => null);
+async function request<T>(
+  endpoint: string,
+  options: RequestInit = {},
+  config: RequestConfig = {}
+): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const effectiveRetries =
+    config.maxRetries !== undefined ? config.maxRetries : method === 'GET' ? 4 : 0;
+  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  if (!response.ok) {
-    if (response.status === 401) {
-      removeToken();
-      window.dispatchEvent(new Event('auth:unauthorized'));
+  let lastError: ApiError | null = null;
+
+  for (let attempt = 0; attempt <= effectiveRetries; attempt++) {
+    const token = getToken();
+    const headers = new Headers(options.headers || {});
+    headers.set('Content-Type', 'application/json');
+    headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+    headers.set('Pragma', 'no-cache');
+    headers.set('X-Timezone', getClientTimeZone());
+
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
     }
-    const errorMessage = data?.message || data?.error || `HTTP ${response.status}: Request failed`;
-    throw new Error(errorMessage);
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(`${API_BASE}${endpoint}`, {
+        ...options,
+        cache: 'no-store',
+        signal: controller.signal,
+        headers,
+      });
+
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          removeToken();
+          window.dispatchEvent(new Event('auth:unauthorized'));
+        }
+        const isRetryable = RETRYABLE_STATUS_CODES.has(response.status);
+        const errorMessage =
+          data?.message || data?.error || `HTTP ${response.status}: Request failed`;
+        const apiError = new ApiError(errorMessage, response.status, isRetryable);
+
+        if (isRetryable && attempt < effectiveRetries) {
+          lastError = apiError;
+          await sleep(Math.min(2000 * (attempt + 1), 8000));
+          continue;
+        }
+        throw apiError;
+      }
+
+      return (data as ApiResponse<T>).data;
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        throw err;
+      }
+      const isTimeout = err instanceof DOMException && err.name === 'AbortError';
+      const message = isTimeout
+        ? 'Request timed out while waiting for server'
+        : err instanceof Error
+        ? err.message
+        : 'Network request failed — server may be waking up';
+      const networkError = new ApiError(message, isTimeout ? 408 : undefined, true);
+      if (attempt < effectiveRetries) {
+        lastError = networkError;
+        await sleep(Math.min(2000 * (attempt + 1), 8000));
+        continue;
+      }
+      throw networkError;
+    } finally {
+      window.clearTimeout(timeoutId);
+    }
   }
 
-  return (data as ApiResponse<T>).data;
+  throw lastError || new ApiError('Request failed', undefined, true);
 }
 
 export const api = {
+  health: () => request<{ status: string }>('/health', {}, { maxRetries: 0, timeoutMs: 65000 }),
   auth: {
     register: (body: { name: string; email: string; password: string }) =>
-      request<AuthResponse>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+      request<AuthResponse>(
+        '/auth/register',
+        { method: 'POST', body: JSON.stringify(body) },
+        { maxRetries: 0, timeoutMs: 45000 }
+      ),
     login: (body: { email: string; password: string }) =>
-      request<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+      request<AuthResponse>(
+        '/auth/login',
+        { method: 'POST', body: JSON.stringify(body) },
+        { maxRetries: 2, timeoutMs: 35000 }
+      ),
   },
   habits: {
     list: (archived?: boolean) => {

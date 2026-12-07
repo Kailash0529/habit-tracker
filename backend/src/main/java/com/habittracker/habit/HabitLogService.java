@@ -9,7 +9,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -110,23 +109,30 @@ public class HabitLogService {
 
         List<Long> habitIds = habits.stream().map(Habit::getId).toList();
 
-        // 1. Fetch Today's Logs
-        List<HabitLog> todayLogs = habitLogRepository.findAllByHabitIdInAndLogDate(habitIds, today);
-        Map<Long, HabitLog> todayLogMap = todayLogs.stream()
-                .collect(Collectors.toMap(HabitLog::getHabitId, log -> log));
-
-        // 2. Fetch past 7 days logs for weekly overview
+        // Batch-fetch all logs for active habits in one query to avoid N+1 queries
         LocalDate weekStart = today.minusDays(6);
-        List<HabitLog> weekLogs = habitLogRepository.findAllByHabitIdInAndLogDateBetween(habitIds, weekStart, today);
+        List<HabitLog> allLogs = habitLogRepository.findAllByHabitIdInOrderByLogDateAsc(habitIds);
+
+        Map<Long, List<HabitLog>> logsByHabitId = new HashMap<>();
+        Map<Long, HabitLog> todayLogMap = new HashMap<>();
         Map<String, Boolean> weekCompletionMap = new HashMap<>();
-        for (HabitLog l : weekLogs) {
-            weekCompletionMap.put(l.getHabitId() + "_" + l.getLogDate(), l.isCompleted());
+
+        for (HabitLog log : allLogs) {
+            logsByHabitId.computeIfAbsent(log.getHabitId(), k -> new ArrayList<>()).add(log);
+            LocalDate logDate = log.getLogDate();
+            if (today.equals(logDate)) {
+                todayLogMap.put(log.getHabitId(), log);
+            }
+            if (!logDate.isBefore(weekStart) && !logDate.isAfter(today)) {
+                weekCompletionMap.put(log.getHabitId() + "_" + logDate, log.isCompleted());
+            }
         }
 
-        // 3. Build Today's Habit summaries
+        // Build Today's Habit summaries
         int todayScheduledCount = 0;
         int todayCompletedCount = 0;
         List<DashboardSummaryDto.TodayHabitDto> todayHabitDtos = new ArrayList<>();
+        ZoneId effectiveZone = zoneId != null ? zoneId : ZoneId.systemDefault();
 
         for (Habit habit : habits) {
             boolean isScheduledToday = streakCalculator.isScheduled(habit, today);
@@ -141,8 +147,8 @@ public class HabitLogService {
                 }
             }
 
-            LocalDate habitCreatedDate = habit.getCreatedAt().atZone(zoneId != null ? zoneId : ZoneId.systemDefault()).toLocalDate();
-            List<HabitLog> habitLogs = habitLogRepository.findAllByHabitIdOrderByLogDateAsc(habit.getId());
+            LocalDate habitCreatedDate = habit.getCreatedAt().atZone(effectiveZone).toLocalDate();
+            List<HabitLog> habitLogs = logsByHabitId.getOrDefault(habit.getId(), Collections.emptyList());
             HabitStatsDto stats = streakCalculator.calculateStats(habit, habitLogs, today, habitCreatedDate);
 
             todayHabitDtos.add(DashboardSummaryDto.TodayHabitDto.builder()

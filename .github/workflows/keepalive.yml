@@ -1,0 +1,14 @@
+name: Keep Backend Warm
+
+on:
+  schedule:
+    - cron: '*/12 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    name: Ping Render Health Endpoint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake or keep Render API warm
+        run: curl -fsS --max-time 65 https://habit-tracker-api-u2d1.onrender.com/api/v1/health || true

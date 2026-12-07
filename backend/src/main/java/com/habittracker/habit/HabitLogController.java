@@ -1,5 +1,6 @@
 package com.habittracker.habit;
 
+import com.habittracker.common.TimezoneUtils;
 import com.habittracker.common.dto.ApiResponse;
 import com.habittracker.habit.dto.CheckInRequest;
 import com.habittracker.habit.dto.HabitLogDto;
@@ -42,8 +43,9 @@ public class HabitLogController {
     public ResponseEntity<ApiResponse<HabitStatsDto>> getHabitStats(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id,
-            @RequestParam(required = false) String timezone) {
-        ZoneId zoneId = parseZoneId(timezone);
+            @RequestParam(required = false) String timezone,
+            @RequestHeader(value = "X-Timezone", required = false) String headerTimezone) {
+        ZoneId zoneId = TimezoneUtils.resolveZoneId(timezone, headerTimezone);
         HabitStatsDto stats = habitLogService.getHabitStats(id, principal.getId(), zoneId);
         return ResponseEntity.ok(ApiResponse.ok(stats));
     }
@@ -55,20 +57,10 @@ public class HabitLogController {
             @PathVariable Long id,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(required = false) String timezone) {
-        ZoneId zoneId = parseZoneId(timezone);
+            @RequestParam(required = false) String timezone,
+            @RequestHeader(value = "X-Timezone", required = false) String headerTimezone) {
+        ZoneId zoneId = TimezoneUtils.resolveZoneId(timezone, headerTimezone);
         HeatmapResponseDto heatmap = habitLogService.getHabitHeatmap(id, principal.getId(), from, to, zoneId);
         return ResponseEntity.ok(ApiResponse.ok(heatmap));
-    }
-
-    private ZoneId parseZoneId(String tz) {
-        if (tz == null || tz.trim().isEmpty()) {
-            return ZoneId.systemDefault();
-        }
-        try {
-            return ZoneId.of(tz);
-        } catch (Exception e) {
-            return ZoneId.systemDefault();
-        }
     }
 }

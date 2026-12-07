@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AuthPage } from './components/auth/AuthPage';
 import { Navbar } from './components/layout/Navbar';
@@ -7,8 +7,15 @@ import { HabitModal } from './components/habits/HabitModal';
 import { WeeklyChart } from './components/dashboard/WeeklyChart';
 import { HeatmapGrid } from './components/heatmap/HeatmapGrid';
 import { DayCheckInModal } from './components/heatmap/DayCheckInModal';
-import { api, Habit, DashboardSummary, HeatmapResponse, HeatmapDay } from './api/client';
-import { CheckCircle2, Flame, TrendingUp, Sparkles, Plus, Grid } from 'lucide-react';
+import { api, ApiError, Habit, DashboardSummary, HeatmapResponse, HeatmapDay } from './api/client';
+import { CheckCircle2, Flame, TrendingUp, Sparkles, Plus, Grid, RefreshCw, AlertCircle } from 'lucide-react';
+
+function formatLocalDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 const DashboardContent: React.FC = () => {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
@@ -16,12 +23,19 @@ const DashboardContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'today' | 'all' | 'archived'>('today');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
+  const [isLoadingData, setIsLoadingData] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Heatmap state
   const [heatmapData, setHeatmapData] = useState<HeatmapResponse | null>(null);
   const [selectedHabitForHeatmap, setSelectedHabitForHeatmap] = useState<number | 'all'>('all');
   const [heatmapYear, setHeatmapYear] = useState<number>(new Date().getFullYear());
   const [clickedDay, setClickedDay] = useState<HeatmapDay | null>(null);
+
+  const dataRequestIdRef = useRef(0);
+  const heatmapRequestIdRef = useRef(0);
+  const retryTimeoutRef = useRef<number | null>(null);
+  const retryAttemptRef = useRef(0);
 
   const [isDark, setIsDark] = useState<boolean>(() => {
     return (
@@ -40,20 +54,52 @@ const DashboardContent: React.FC = () => {
     }
   }, [isDark]);
 
+  const clearRetryTimeout = useCallback(() => {
+    if (retryTimeoutRef.current !== null) {
+      window.clearTimeout(retryTimeoutRef.current);
+      retryTimeoutRef.current = null;
+    }
+  }, []);
+
   const loadData = useCallback(async () => {
+    const requestId = ++dataRequestIdRef.current;
+    clearRetryTimeout();
+    setIsLoadingData(true);
+
     try {
       const [sum, habitList] = await Promise.all([
         api.dashboard.summary(),
         api.habits.list(activeTab === 'archived' ? true : undefined),
       ]);
+      if (requestId !== dataRequestIdRef.current) return;
       setSummary(sum);
       setHabits(habitList);
-    } catch (err) {
+      setLoadError(null);
+      retryAttemptRef.current = 0;
+      setIsLoadingData(false);
+    } catch (err: unknown) {
+      if (requestId !== dataRequestIdRef.current) return;
       console.error('Failed to load dashboard data', err);
+      const message =
+        err instanceof Error ? err.message : 'Unable to load your saved data right now.';
+      setLoadError(message);
+      setIsLoadingData(false);
+
+      // Automatically retry transient cold-start / timeout errors in the background
+      const isRetryable = err instanceof ApiError ? err.isRetryable : true;
+      if (isRetryable && retryAttemptRef.current < 4) {
+        const delaysMs = [3000, 5000, 8000, 12000];
+        const delay = delaysMs[retryAttemptRef.current] ?? 10000;
+        retryAttemptRef.current += 1;
+        retryTimeoutRef.current = window.setTimeout(() => {
+          loadData();
+        }, delay);
+      }
     }
-  }, [activeTab]);
+  }, [activeTab, clearRetryTimeout]);
 
   const loadHeatmap = useCallback(async () => {
+    const requestId = ++heatmapRequestIdRef.current;
     try {
       const currentYear = new Date().getFullYear();
       let from: string | undefined;
@@ -70,22 +116,36 @@ const DashboardContent: React.FC = () => {
       } else {
         response = await api.habits.getHeatmap(selectedHabitForHeatmap, from, to);
       }
+      if (requestId !== heatmapRequestIdRef.current) return;
       setHeatmapData(response);
     } catch (err) {
+      if (requestId !== heatmapRequestIdRef.current) return;
       console.error('Failed to load heatmap data', err);
     }
   }, [selectedHabitForHeatmap, heatmapYear]);
 
   useEffect(() => {
     loadData();
-  }, [loadData]);
+    return () => clearRetryTimeout();
+  }, [loadData, clearRetryTimeout]);
 
   useEffect(() => {
     loadHeatmap();
   }, [loadHeatmap]);
 
+  useEffect(() => {
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        loadData();
+        loadHeatmap();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+  }, [loadData, loadHeatmap]);
+
   const handleToggleCheckIn = async (habitId: number, completed: boolean, note?: string) => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = formatLocalDate(new Date());
     try {
       await api.habits.checkIn(habitId, today, completed, note);
       await Promise.all([loadData(), loadHeatmap()]);
@@ -169,6 +229,31 @@ const DashboardContent: React.FC = () => {
       />
 
       <main className="flex-1 max-w-5xl mx-auto w-full p-4 sm:p-6 space-y-6">
+        {loadError && (
+          <div className="p-4 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-2xl flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 text-sm text-amber-800 dark:text-amber-300">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>
+                {isLoadingData
+                  ? 'Connecting to server to load your saved habits...'
+                  : `${loadError} Retrying automatically...`}
+              </span>
+            </div>
+            <button
+              onClick={() => {
+                retryAttemptRef.current = 0;
+                loadData();
+                loadHeatmap();
+              }}
+              disabled={isLoadingData}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingData ? 'animate-spin' : ''}`} />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
+
         {/* KPI Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm">
@@ -293,7 +378,19 @@ const DashboardContent: React.FC = () => {
         </div>
 
         {/* Habits List */}
-        {displayedHabits.length > 0 ? (
+        {isLoadingData && !summary ? (
+          <div className="p-12 text-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl">
+            <div className="inline-flex p-3 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-500 rounded-2xl mb-3">
+              <RefreshCw className="w-6 h-6 animate-spin" />
+            </div>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              Loading your saved habits...
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1">
+              Syncing your routines, streaks, and activity history.
+            </p>
+          </div>
+        ) : displayedHabits.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {displayedHabits.map((item) => (
               <HabitCard

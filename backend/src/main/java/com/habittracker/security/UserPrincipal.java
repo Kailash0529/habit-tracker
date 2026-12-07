@@ -5,6 +5,7 @@ import lombok.Getter;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
 
@@ -15,12 +16,14 @@ public class UserPrincipal implements UserDetails {
     private final String email;
     private final String password;
     private final String name;
+    private final Instant createdAt;
 
     public UserPrincipal(User user) {
         this.id = user.getId();
         this.email = user.getEmail();
         this.password = user.getPasswordHash();
         this.name = user.getName();
+        this.createdAt = user.getCreatedAt();
     }
 
     @Override

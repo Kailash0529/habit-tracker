@@ -9,11 +9,17 @@ import java.util.Optional;
 @Repository
 public interface HabitRepository extends JpaRepository<Habit, Long> {
 
+    List<Habit> findAllByDeletedAtIsNull();
+
     List<Habit> findAllByUserIdOrderByCreatedAtDesc(Long userId);
 
-    List<Habit> findAllByUserIdAndArchivedOrderByCreatedAtDesc(Long userId, boolean archived);
+    List<Habit> findAllByUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(Long userId);
 
-    Optional<Habit> findByIdAndUserId(Long id, Long userId);
+    List<Habit> findAllByUserIdAndArchivedAndDeletedAtIsNullOrderByCreatedAtDesc(Long userId, boolean archived);
 
-    boolean existsByIdAndUserId(Long id, Long userId);
+    List<Habit> findAllByUserIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(Long userId);
+
+    Optional<Habit> findByIdAndUserIdAndDeletedAtIsNull(Long id, Long userId);
+
+    Optional<Habit> findByIdAndUserIdAndDeletedAtIsNotNull(Long id, Long userId);
 }

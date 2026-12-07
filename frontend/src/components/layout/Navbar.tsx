@@ -1,9 +1,10 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { Activity, Plus, LogOut, Moon, Sun, ShieldCheck, LayoutDashboard } from 'lucide-react';
+import { Activity, Plus, LogOut, Moon, Sun, ShieldCheck, LayoutDashboard, HardDriveDownload } from 'lucide-react';
 
 interface NavbarProps {
   onNewHabit?: () => void;
+  onOpenBackup?: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
   activeView?: 'admin' | 'habits';
@@ -12,6 +13,7 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({
   onNewHabit,
+  onOpenBackup,
   isDark,
   onToggleTheme,
   activeView = 'habits',
@@ -75,6 +77,16 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
+
+          {activeView === 'habits' && onOpenBackup && (
+            <button
+              onClick={onOpenBackup}
+              className="p-2 text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              title="Backup & Data Recovery"
+            >
+              <HardDriveDownload className="w-4 h-4" />
+            </button>
+          )}
 
           {activeView === 'habits' && onNewHabit && (
             <button

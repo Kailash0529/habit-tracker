@@ -25,12 +25,28 @@ public class HabitController {
     private final HabitService habitService;
 
     @GetMapping
-    @Operation(summary = "List habits", description = "Retrieves all habits for the authenticated user, optionally filtered by archived status")
+    @Operation(summary = "List habits", description = "Retrieves all active/archived habits for the authenticated user")
     public ResponseEntity<ApiResponse<List<HabitDto>>> getHabits(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestParam(required = false) Boolean archived) {
         List<HabitDto> habits = habitService.getHabits(principal.getId(), archived);
         return ResponseEntity.ok(ApiResponse.ok(habits));
+    }
+
+    @GetMapping("/deleted")
+    @Operation(summary = "List deleted habits", description = "Retrieves soft-deleted habits eligible for recovery")
+    public ResponseEntity<ApiResponse<List<HabitDto>>> getDeletedHabits(
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.ok(habitService.getDeletedHabits(principal.getId())));
+    }
+
+    @PostMapping("/{id}/restore")
+    @Operation(summary = "Restore deleted habit", description = "Restores a soft-deleted habit along with its check-in history")
+    public ResponseEntity<ApiResponse<HabitDto>> restoreHabit(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id) {
+        HabitDto restored = habitService.restoreHabit(id, principal.getId());
+        return ResponseEntity.ok(ApiResponse.ok("Habit restored successfully", restored));
     }
 
     @GetMapping("/{id}")

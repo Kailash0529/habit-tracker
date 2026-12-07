@@ -5,6 +5,7 @@ import { Navbar } from './components/layout/Navbar';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { HabitCard } from './components/habits/HabitCard';
 import { HabitModal } from './components/habits/HabitModal';
+import { BackupRestoreModal } from './components/habits/BackupRestoreModal';
 import { WeeklyChart } from './components/dashboard/WeeklyChart';
 import { HeatmapGrid } from './components/heatmap/HeatmapGrid';
 import { DayCheckInModal } from './components/heatmap/DayCheckInModal';
@@ -33,6 +34,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
   const [habits, setHabits] = useState<Habit[]>([]);
   const [activeTab, setActiveTab] = useState<'today' | 'all' | 'archived'>('today');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -218,6 +220,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-150">
       <Navbar
         onNewHabit={openCreateModal}
+        onOpenBackup={() => setIsBackupModalOpen(true)}
         isDark={isDark}
         onToggleTheme={onToggleTheme}
         activeView="habits"
@@ -440,6 +443,14 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
         habits={habits}
         onClose={() => setClickedDay(null)}
         onCheckIn={handleRetroactiveCheckIn}
+      />
+
+      <BackupRestoreModal
+        isOpen={isBackupModalOpen}
+        onClose={() => setIsBackupModalOpen(false)}
+        onDataRestored={async () => {
+          await Promise.all([loadData(), loadHeatmap()]);
+        }}
       />
     </div>
   );

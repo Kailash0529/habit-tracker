@@ -73,7 +73,7 @@ public class HabitLogService {
         LocalDate startDate = range[0];
         LocalDate endDate = range[1];
 
-        List<Habit> habits = habitRepository.findAllByUserIdAndArchivedOrderByCreatedAtDesc(userId, false);
+        List<Habit> habits = habitRepository.findAllByUserIdAndArchivedAndDeletedAtIsNullOrderByCreatedAtDesc(userId, false);
         if (habits.isEmpty()) {
             return HeatmapResponseDto.builder()
                     .startDate(startDate)
@@ -95,7 +95,7 @@ public class HabitLogService {
     public DashboardSummaryDto getDashboardSummary(Long userId, ZoneId zoneId) {
         LocalDate today = LocalDate.now(zoneId != null ? zoneId : ZoneId.systemDefault());
 
-        List<Habit> habits = habitRepository.findAllByUserIdAndArchivedOrderByCreatedAtDesc(userId, false);
+        List<Habit> habits = habitRepository.findAllByUserIdAndArchivedAndDeletedAtIsNullOrderByCreatedAtDesc(userId, false);
         if (habits.isEmpty()) {
             return DashboardSummaryDto.builder()
                     .todayDate(today)
@@ -200,7 +200,7 @@ public class HabitLogService {
     }
 
     private Habit verifyHabitOwnership(Long habitId, Long userId) {
-        return habitRepository.findByIdAndUserId(habitId, userId)
+        return habitRepository.findByIdAndUserIdAndDeletedAtIsNull(habitId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Habit not found with id: " + habitId));
     }
 

@@ -1,0 +1,36 @@
+name: Encrypted Database Backup
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  encrypted-backup:
+    name: Daily Encrypted PostgreSQL Backup
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run encrypted backup when secrets are configured
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "${DATABASE_URL:-}" ] || [ -z "${BACKUP_PASSPHRASE:-}" ]; then
+            echo "DATABASE_URL or BACKUP_PASSPHRASE secret is not set; skipping automated backup."
+            exit 0
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+          chmod +x scripts/backup-db.sh
+          ./scripts/backup-db.sh ./backups
+
+      - name: Upload encrypted backup artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-db-backup-${{ github.run_id }}
+          path: backups/*.tar.gz.enc
+          if-no-files-found: ignore
+          retention-days: 30

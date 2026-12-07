@@ -25,6 +25,7 @@ public class HabitMapper {
                 .color(habit.getColor())
                 .archived(habit.isArchived())
                 .createdAt(habit.getCreatedAt())
+                .deletedAt(habit.getDeletedAt())
                 .build();
     }
 

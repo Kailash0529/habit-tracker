@@ -162,8 +162,8 @@ class AdminControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("Admin can view overview, user activity statuses, and inspect user habits")
-    void shouldReturnAdminOverviewAndUserStatuses() {
+    @DisplayName("Admin views anonymized overview and statuses without exposing PII or habit details")
+    void shouldReturnAdminOverviewAndAnonymizedUserStatuses() {
         given()
                 .header("Authorization", "Bearer " + adminToken)
                 .when()
@@ -176,30 +176,35 @@ class AdminControllerIntegrationTest {
                 .body("data.totalHabits", equalTo(1))
                 .body("data.totalCheckInsToday", equalTo(1));
 
-        given()
+        String usersJson = given()
                 .header("Authorization", "Bearer " + adminToken)
-                .queryParam("search", "user@example.com")
+                .queryParam("search", String.valueOf(regularUserId))
                 .when()
                 .get("/api/v1/admin/users")
                 .then()
                 .statusCode(200)
                 .body("data.size()", equalTo(1))
-                .body("data[0].email", equalTo("user@example.com"))
+                .body("data[0].id", equalTo(regularUserId.intValue()))
                 .body("data[0].activityStatus", equalTo("ACTIVE_TODAY"))
                 .body("data[0].activeHabits", equalTo(1))
                 .body("data[0].todayCompletedCount", equalTo(1))
-                .body("data[0].todayCompletionRate", equalTo(100.0f));
+                .body("data[0].todayCompletionRate", equalTo(100.0f))
+                .body("data[0].email", nullValue())
+                .body("data[0].name", nullValue())
+                .extract()
+                .asString();
 
+        assertFalse(usersJson.contains("user@example.com"));
+        assertFalse(usersJson.contains("Regular User"));
+        assertFalse(usersJson.contains("Evening Reading"));
+
+        // Per-user habit inspection endpoint must not be available to admin
         given()
                 .header("Authorization", "Bearer " + adminToken)
                 .when()
                 .get("/api/v1/admin/users/" + regularUserId + "/habits")
                 .then()
-                .statusCode(200)
-                .body("data.size()", equalTo(1))
-                .body("data[0].habit.name", equalTo("Evening Reading"))
-                .body("data[0].completedToday", equalTo(true))
-                .body("data[0].currentStreak", equalTo(1));
+                .statusCode(anyOf(equalTo(404), equalTo(405)));
     }
 
     @Test

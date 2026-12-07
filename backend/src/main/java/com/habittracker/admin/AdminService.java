@@ -1,16 +1,13 @@
 package com.habittracker.admin;
 
 import com.habittracker.admin.dto.AdminOverviewDto;
-import com.habittracker.admin.dto.AdminUserHabitDto;
+import com.habittracker.admin.dto.AdminUserAccountDto;
 import com.habittracker.admin.dto.AdminUserStatusDto;
 import com.habittracker.common.exception.ResourceNotFoundException;
 import com.habittracker.habit.*;
-import com.habittracker.habit.dto.HabitStatsDto;
 import com.habittracker.user.Role;
 import com.habittracker.user.User;
-import com.habittracker.user.UserMapper;
 import com.habittracker.user.UserRepository;
-import com.habittracker.user.dto.UserDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,7 +17,8 @@ import java.time.ZoneId;
 import java.util.*;
 
 /**
- * Provides administrator analytics, user activity status tracking, and account management.
+ * Provides privacy-preserving administrator analytics and account status management.
+ * Never exposes user PII (name/email) or individual habit details.
  */
 @Service
 @RequiredArgsConstructor
@@ -30,8 +28,6 @@ public class AdminService {
     private final HabitRepository habitRepository;
     private final HabitLogRepository habitLogRepository;
     private final StreakCalculator streakCalculator;
-    private final HabitMapper habitMapper;
-    private final UserMapper userMapper;
 
     @Transactional(readOnly = true)
     public AdminOverviewDto getOverview(ZoneId zoneId) {
@@ -39,7 +35,7 @@ public class AdminService {
         LocalDate today = LocalDate.now(effectiveZone);
 
         List<User> users = userRepository.findAll();
-        List<Habit> habits = habitRepository.findAll();
+        List<Habit> habits = habitRepository.findAllByDeletedAtIsNull();
         List<HabitLog> logs = habitLogRepository.findAll();
 
         Map<Long, Long> habitToUser = new HashMap<>();
@@ -64,14 +60,11 @@ public class AdminService {
         long totalCheckInsToday = 0;
         long totalCompletedCheckIns = 0;
         for (HabitLog log : logs) {
-            if (log.isCompleted()) {
+            if (log.isCompleted() && habitToUser.containsKey(log.getHabitId())) {
                 totalCompletedCheckIns++;
                 if (today.equals(log.getLogDate())) {
                     totalCheckInsToday++;
-                    Long ownerId = habitToUser.get(log.getHabitId());
-                    if (ownerId != null) {
-                        activeTodayUserIds.add(ownerId);
-                    }
+                    activeTodayUserIds.add(habitToUser.get(log.getHabitId()));
                 }
             }
         }
@@ -98,7 +91,7 @@ public class AdminService {
         LocalDate today = LocalDate.now(effectiveZone);
 
         List<User> users = userRepository.findAllByOrderByCreatedAtDesc();
-        List<Habit> habits = habitRepository.findAll();
+        List<Habit> habits = habitRepository.findAllByDeletedAtIsNull();
         List<HabitLog> logs = habitLogRepository.findAll();
 
         Map<Long, List<Habit>> habitsByUser = new HashMap<>();
@@ -117,9 +110,12 @@ public class AdminService {
         List<AdminUserStatusDto> results = new ArrayList<>();
         for (User user : users) {
             if (!normalizedSearch.isEmpty()) {
-                String nameLower = user.getName() != null ? user.getName().toLowerCase() : "";
-                String emailLower = user.getEmail() != null ? user.getEmail().toLowerCase() : "";
-                if (!nameLower.contains(normalizedSearch) && !emailLower.contains(normalizedSearch)) {
+                String idLabel = ("user #" + user.getId()).toLowerCase();
+                String idStr = String.valueOf(user.getId());
+                String roleStr = (user.getRole() != null ? user.getRole() : Role.USER).name().toLowerCase();
+                if (!idLabel.contains(normalizedSearch)
+                        && !idStr.equals(normalizedSearch)
+                        && !roleStr.contains(normalizedSearch)) {
                     continue;
                 }
             }
@@ -143,68 +139,36 @@ public class AdminService {
         return results;
     }
 
-    @Transactional(readOnly = true)
-    public List<AdminUserHabitDto> getUserHabits(Long userId, ZoneId zoneId) {
-        if (!userRepository.existsById(userId)) {
-            throw new ResourceNotFoundException("User not found with id: " + userId);
-        }
-
-        ZoneId effectiveZone = zoneId != null ? zoneId : ZoneId.systemDefault();
-        LocalDate today = LocalDate.now(effectiveZone);
-
-        List<Habit> habits = habitRepository.findAllByUserIdOrderByCreatedAtDesc(userId);
-        if (habits.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        List<Long> habitIds = habits.stream().map(Habit::getId).toList();
-        List<HabitLog> allLogs = habitLogRepository.findAllByHabitIdInOrderByLogDateAsc(habitIds);
-
-        Map<Long, List<HabitLog>> logsByHabit = new HashMap<>();
-        for (HabitLog log : allLogs) {
-            logsByHabit.computeIfAbsent(log.getHabitId(), k -> new ArrayList<>()).add(log);
-        }
-
-        List<AdminUserHabitDto> result = new ArrayList<>();
-        for (Habit habit : habits) {
-            List<HabitLog> habitLogs = logsByHabit.getOrDefault(habit.getId(), Collections.emptyList());
-            boolean completedToday = habitLogs.stream()
-                    .anyMatch(l -> l.isCompleted() && today.equals(l.getLogDate()));
-            LocalDate createdDate = habit.getCreatedAt().atZone(effectiveZone).toLocalDate();
-            HabitStatsDto stats = streakCalculator.calculateStats(habit, habitLogs, today, createdDate);
-
-            result.add(AdminUserHabitDto.builder()
-                    .habit(habitMapper.toDto(habit))
-                    .completedToday(completedToday)
-                    .currentStreak(stats.getCurrentStreak())
-                    .longestStreak(stats.getLongestStreak())
-                    .totalCompletedDays(stats.getTotalCompletedDays())
-                    .completionRate(stats.getCompletionRate())
-                    .build());
-        }
-        return result;
-    }
-
     @Transactional
-    public UserDto updateUserStatus(Long targetUserId, boolean active, Long actorUserId) {
+    public AdminUserAccountDto updateUserStatus(Long targetUserId, boolean active, Long actorUserId) {
         if (targetUserId.equals(actorUserId) && !active) {
             throw new IllegalArgumentException("You cannot deactivate your own admin account");
         }
         User user = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + targetUserId));
         user.setActive(active);
-        return userMapper.toDto(userRepository.save(user));
+        return toAccountDto(userRepository.save(user));
     }
 
     @Transactional
-    public UserDto updateUserRole(Long targetUserId, Role role, Long actorUserId) {
+    public AdminUserAccountDto updateUserRole(Long targetUserId, Role role, Long actorUserId) {
         if (targetUserId.equals(actorUserId) && role != Role.ADMIN) {
             throw new IllegalArgumentException("You cannot remove your own admin role");
         }
         User user = userRepository.findById(targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + targetUserId));
         user.setRole(role);
-        return userMapper.toDto(userRepository.save(user));
+        return toAccountDto(userRepository.save(user));
+    }
+
+    private AdminUserAccountDto toAccountDto(User user) {
+        return AdminUserAccountDto.builder()
+                .id(user.getId())
+                .role(user.getRole() != null ? user.getRole() : Role.USER)
+                .active(user.isActive())
+                .createdAt(user.getCreatedAt())
+                .lastLoginAt(user.getLastLoginAt())
+                .build();
     }
 
     private AdminUserStatusDto buildUserStatusDto(
@@ -260,8 +224,6 @@ public class AdminService {
 
         return AdminUserStatusDto.builder()
                 .id(user.getId())
-                .name(user.getName())
-                .email(user.getEmail())
                 .role(user.getRole() != null ? user.getRole() : Role.USER)
                 .active(user.isActive())
                 .activityStatus(activityStatus)

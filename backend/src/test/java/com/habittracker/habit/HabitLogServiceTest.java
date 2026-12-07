@@ -68,7 +68,7 @@ class HabitLogServiceTest {
                 .createdAt(createdAt)
                 .build();
 
-        when(habitRepository.findAllByUserIdAndArchivedOrderByCreatedAtDesc(10L, false))
+        when(habitRepository.findAllByUserIdAndArchivedAndDeletedAtIsNullOrderByCreatedAtDesc(10L, false))
                 .thenReturn(List.of(h1, h2));
         when(habitMapper.toDto(any(Habit.class))).thenAnswer(inv -> {
             Habit h = inv.getArgument(0);

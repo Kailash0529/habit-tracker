@@ -54,8 +54,6 @@ export interface AdminOverview {
 
 export interface AdminUserStatus {
   id: number;
-  name: string;
-  email: string;
   role: UserRole;
   active: boolean;
   activityStatus: ActivityStatus;
@@ -71,13 +69,12 @@ export interface AdminUserStatus {
   totalCompletedLogs: number;
 }
 
-export interface AdminUserHabit {
-  habit: Habit;
-  completedToday: boolean;
-  currentStreak: number;
-  longestStreak: number;
-  totalCompletedDays: number;
-  completionRate: number;
+export interface AdminUserAccount {
+  id: number;
+  role: UserRole;
+  active: boolean;
+  createdAt: string;
+  lastLoginAt?: string | null;
 }
 
 export interface AuthResponse {
@@ -99,6 +96,33 @@ export interface Habit {
   color: string;
   archived: boolean;
   createdAt: string;
+  deletedAt?: string | null;
+}
+
+export interface BackupPayload {
+  version: number;
+  exportedAt: string;
+  habits: Array<{
+    name: string;
+    description?: string;
+    frequencyType: 'DAILY' | 'WEEKDAYS' | 'SPECIFIC_DAYS';
+    daysOfWeek?: string;
+    targetTime?: string;
+    color?: string;
+    archived: boolean;
+    createdAt?: string;
+    logs?: Array<{
+      logDate: string;
+      completed: boolean;
+      note?: string;
+    }>;
+  }>;
+}
+
+export interface BackupRestoreSummary {
+  habitsCreated: number;
+  habitsMatched: number;
+  logsRestored: number;
 }
 
 export interface HabitLog {
@@ -323,6 +347,8 @@ export const api = {
       }
     ) => request<Habit>(`/habits/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
     delete: (id: number) => request<void>(`/habits/${id}`, { method: 'DELETE' }),
+    deleted: () => request<Habit[]>('/habits/deleted'),
+    restore: (id: number) => request<Habit>(`/habits/${id}/restore`, { method: 'POST' }),
     archive: (id: number, archive: boolean) =>
       request<Habit>(`/habits/${id}/archive?archive=${archive}`, { method: 'PATCH' }),
     checkIn: (id: number, date: string, completed: boolean, note?: string) =>
@@ -349,6 +375,14 @@ export const api = {
       return request<HeatmapResponse>(`/dashboard/heatmap${query}`);
     },
   },
+  backup: {
+    export: () => request<BackupPayload>('/backup/export'),
+    import: (payload: BackupPayload) =>
+      request<BackupRestoreSummary>('/backup/import', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+  },
   admin: {
     overview: () => request<AdminOverview>('/admin/overview'),
     users: (search?: string, status?: string) => {
@@ -358,14 +392,13 @@ export const api = {
       const query = params.toString() ? `?${params.toString()}` : '';
       return request<AdminUserStatus[]>(`/admin/users${query}`);
     },
-    userHabits: (userId: number) => request<AdminUserHabit[]>(`/admin/users/${userId}/habits`),
     updateStatus: (userId: number, active: boolean) =>
-      request<User>(`/admin/users/${userId}/status`, {
+      request<AdminUserAccount>(`/admin/users/${userId}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ active }),
       }),
     updateRole: (userId: number, role: UserRole) =>
-      request<User>(`/admin/users/${userId}/role`, {
+      request<AdminUserAccount>(`/admin/users/${userId}/role`, {
         method: 'PATCH',
         body: JSON.stringify({ role }),
       }),

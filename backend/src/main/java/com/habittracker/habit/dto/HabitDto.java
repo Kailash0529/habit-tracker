@@ -23,4 +23,5 @@ public class HabitDto {
     private String color;
     private boolean archived;
     private Instant createdAt;
+    private Instant deletedAt;
 }

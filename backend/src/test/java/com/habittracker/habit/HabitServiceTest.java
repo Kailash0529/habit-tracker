@@ -96,7 +96,7 @@ class HabitServiceTest {
     @Test
     @DisplayName("Get habit by ID succeeds when owned by user")
     void shouldGetHabitByIdWhenOwnedByUser() {
-        when(habitRepository.findByIdAndUserId(10L, 1L)).thenReturn(Optional.of(sampleHabit));
+        when(habitRepository.findByIdAndUserIdAndDeletedAtIsNull(10L, 1L)).thenReturn(Optional.of(sampleHabit));
         when(habitMapper.toDto(sampleHabit)).thenReturn(sampleHabitDto);
 
         HabitDto result = habitService.getHabitById(10L, 1L);
@@ -108,7 +108,7 @@ class HabitServiceTest {
     @Test
     @DisplayName("Get habit by ID throws ResourceNotFoundException when user is not owner")
     void shouldThrowExceptionWhenHabitNotFoundOrNotOwned() {
-        when(habitRepository.findByIdAndUserId(10L, 2L)).thenReturn(Optional.empty());
+        when(habitRepository.findByIdAndUserIdAndDeletedAtIsNull(10L, 2L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> habitService.getHabitById(10L, 2L));
     }
@@ -122,7 +122,7 @@ class HabitServiceTest {
                 .color("#3B82F6")
                 .build();
 
-        when(habitRepository.findByIdAndUserId(10L, 1L)).thenReturn(Optional.of(sampleHabit));
+        when(habitRepository.findByIdAndUserIdAndDeletedAtIsNull(10L, 1L)).thenReturn(Optional.of(sampleHabit));
         doAnswer(invocation -> {
             sampleHabit.setName("Evening Run");
             sampleHabit.setColor("#3B82F6");
@@ -139,28 +139,30 @@ class HabitServiceTest {
     }
 
     @Test
-    @DisplayName("Delete habit deletes when owned by user")
+    @DisplayName("Delete habit soft-deletes by setting deletedAt when owned by user")
     void shouldDeleteHabitSuccessfully() {
-        when(habitRepository.findByIdAndUserId(10L, 1L)).thenReturn(Optional.of(sampleHabit));
+        when(habitRepository.findByIdAndUserIdAndDeletedAtIsNull(10L, 1L)).thenReturn(Optional.of(sampleHabit));
 
         habitService.deleteHabit(10L, 1L);
 
-        verify(habitRepository).delete(sampleHabit);
+        assertNotNull(sampleHabit.getDeletedAt());
+        verify(habitRepository).save(sampleHabit);
+        verify(habitRepository, never()).delete(any());
     }
 
     @Test
     @DisplayName("Delete habit throws ResourceNotFoundException when not owned by user")
     void shouldFailDeleteWhenNotOwned() {
-        when(habitRepository.findByIdAndUserId(10L, 2L)).thenReturn(Optional.empty());
+        when(habitRepository.findByIdAndUserIdAndDeletedAtIsNull(10L, 2L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> habitService.deleteHabit(10L, 2L));
-        verify(habitRepository, never()).delete(any());
+        verify(habitRepository, never()).save(any());
     }
 
     @Test
     @DisplayName("Archive habit sets archived flag")
     void shouldArchiveHabit() {
-        when(habitRepository.findByIdAndUserId(10L, 1L)).thenReturn(Optional.of(sampleHabit));
+        when(habitRepository.findByIdAndUserIdAndDeletedAtIsNull(10L, 1L)).thenReturn(Optional.of(sampleHabit));
         when(habitRepository.save(sampleHabit)).thenReturn(sampleHabit);
         when(habitMapper.toDto(sampleHabit)).thenReturn(sampleHabitDto);
 
@@ -168,5 +170,20 @@ class HabitServiceTest {
 
         assertNotNull(result);
         assertTrue(sampleHabit.isArchived());
+    }
+
+    @Test
+    @DisplayName("Restore habit clears deletedAt flag")
+    void shouldRestoreDeletedHabit() {
+        sampleHabit.setDeletedAt(Instant.now());
+        when(habitRepository.findByIdAndUserIdAndDeletedAtIsNotNull(10L, 1L)).thenReturn(Optional.of(sampleHabit));
+        when(habitRepository.save(sampleHabit)).thenReturn(sampleHabit);
+        when(habitMapper.toDto(sampleHabit)).thenReturn(sampleHabitDto);
+
+        HabitDto result = habitService.restoreHabit(10L, 1L);
+
+        assertNotNull(result);
+        assertNull(sampleHabit.getDeletedAt());
+        verify(habitRepository).save(sampleHabit);
     }
 }

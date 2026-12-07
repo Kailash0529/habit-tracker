@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 
 @Service
@@ -21,11 +22,19 @@ public class HabitService {
     public List<HabitDto> getHabits(Long userId, Boolean archived) {
         List<Habit> habits;
         if (archived != null) {
-            habits = habitRepository.findAllByUserIdAndArchivedOrderByCreatedAtDesc(userId, archived);
+            habits = habitRepository.findAllByUserIdAndArchivedAndDeletedAtIsNullOrderByCreatedAtDesc(userId, archived);
         } else {
-            habits = habitRepository.findAllByUserIdOrderByCreatedAtDesc(userId);
+            habits = habitRepository.findAllByUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(userId);
         }
         return habits.stream()
+                .map(habitMapper::toDto)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<HabitDto> getDeletedHabits(Long userId) {
+        return habitRepository.findAllByUserIdAndDeletedAtIsNotNullOrderByDeletedAtDesc(userId)
+                .stream()
                 .map(habitMapper::toDto)
                 .toList();
     }
@@ -58,7 +67,17 @@ public class HabitService {
     @Transactional
     public void deleteHabit(Long id, Long userId) {
         Habit habit = findHabitForUser(id, userId);
-        habitRepository.delete(habit);
+        // Soft-delete preserves habit and check-in history for recovery
+        habit.setDeletedAt(Instant.now());
+        habitRepository.save(habit);
+    }
+
+    @Transactional
+    public HabitDto restoreHabit(Long id, Long userId) {
+        Habit habit = habitRepository.findByIdAndUserIdAndDeletedAtIsNotNull(id, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Deleted habit not found with id: " + id));
+        habit.setDeletedAt(null);
+        return habitMapper.toDto(habitRepository.save(habit));
     }
 
     @Transactional
@@ -70,7 +89,7 @@ public class HabitService {
     }
 
     private Habit findHabitForUser(Long id, Long userId) {
-        return habitRepository.findByIdAndUserId(id, userId)
+        return habitRepository.findByIdAndUserIdAndDeletedAtIsNull(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Habit not found with id: " + id));
     }
 

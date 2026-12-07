@@ -9,14 +9,15 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 import java.time.LocalDate;
 
+/**
+ * Privacy-preserving user status summary for administrators (excludes PII and habit content).
+ */
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 public class AdminUserStatusDto {
     private Long id;
-    private String name;
-    private String email;
     private Role role;
     private boolean active;
     private String activityStatus;

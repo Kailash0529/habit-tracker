@@ -3,7 +3,6 @@ import {
   api,
   AdminOverview,
   AdminUserStatus,
-  AdminUserHabit,
   ActivityStatus,
   UserRole,
 } from '../../api/client';
@@ -17,11 +16,9 @@ import {
   Search,
   RefreshCw,
   Shield,
-  Eye,
   Power,
-  X,
-  Flame,
   AlertCircle,
+  Lock,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -75,11 +72,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [actionUserId, setActionUserId] = useState<number | null>(null);
 
-  // Selected user inspection modal
-  const [inspectingUser, setInspectingUser] = useState<AdminUserStatus | null>(null);
-  const [userHabits, setUserHabits] = useState<AdminUserHabit[]>([]);
-  const [isLoadingHabits, setIsLoadingHabits] = useState(false);
-
   const loadAdminData = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -91,7 +83,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setUsers(usersRes);
       setError(null);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load admin user status');
+      setError(err instanceof Error ? err.message : 'Failed to load admin status data');
     } finally {
       setIsLoading(false);
     }
@@ -107,7 +99,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       await api.admin.updateStatus(target.id, !target.active);
       await loadAdminData();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to update user status');
+      alert(err instanceof Error ? err.message : 'Failed to update account status');
     } finally {
       setActionUserId(null);
     }
@@ -120,30 +112,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       await api.admin.updateRole(target.id, nextRole);
       await loadAdminData();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to update user role');
+      alert(err instanceof Error ? err.message : 'Failed to update account role');
     } finally {
       setActionUserId(null);
     }
   };
 
-  const handleInspectUser = async (target: AdminUserStatus) => {
-    setInspectingUser(target);
-    setUserHabits([]);
-    setIsLoadingHabits(true);
-    try {
-      const data = await api.admin.userHabits(target.id);
-      setUserHabits(data);
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Failed to load user habits');
-    } finally {
-      setIsLoadingHabits(false);
-    }
-  };
-
   const filteredUsers = users.filter((u) => {
     const q = search.trim().toLowerCase();
+    const idLabel = `user #${u.id}`;
     const matchesSearch =
-      !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+      !q ||
+      idLabel.includes(q) ||
+      String(u.id) === q ||
+      u.role.toLowerCase().includes(q);
     const matchesStatus = statusFilter === 'ALL' || u.activityStatus === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -161,10 +143,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-              Admin User Status Console
+              Admin System & Account Status
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Monitor user logins, daily habit activity, and account access across the platform.
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-indigo-500" />
+              <span>
+                Privacy-protected view: user personal details and individual habit contents are hidden.
+              </span>
             </p>
           </div>
           <button
@@ -188,7 +173,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm">
             <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-              <span className="text-xs font-semibold uppercase tracking-wider">Total Users</span>
+              <span className="text-xs font-semibold uppercase tracking-wider">Total Accounts</span>
               <Users className="w-4 h-4 text-indigo-500" />
             </div>
             <p className="text-2xl font-bold mt-2">{overview?.totalUsers ?? 0}</p>
@@ -208,11 +193,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="p-5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm">
             <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-              <span className="text-xs font-semibold uppercase tracking-wider">Total Habits</span>
+              <span className="text-xs font-semibold uppercase tracking-wider">Platform Habits</span>
               <Activity className="w-4 h-4 text-sky-500" />
             </div>
             <p className="text-2xl font-bold mt-2">{overview?.totalHabits ?? 0}</p>
-            <p className="text-xs text-slate-400 mt-1">{overview?.activeHabits ?? 0} active habits</p>
+            <p className="text-xs text-slate-400 mt-1">{overview?.activeHabits ?? 0} active total</p>
           </div>
 
           <div className="p-5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm">
@@ -235,7 +220,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by user name or email..."
+              placeholder="Search by User ID (e.g. 2) or role..."
               className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -252,38 +237,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700/60'
                   }`}
                 >
-                  {status === 'ALL' ? 'All Users' : STATUS_BADGE[status].label}
+                  {status === 'ALL' ? 'All Accounts' : STATUS_BADGE[status].label}
                 </button>
               )
             )}
           </div>
         </div>
 
-        {/* Users Table */}
+        {/* Anonymized Accounts Table */}
         <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-700 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-slate-50/60 dark:bg-slate-900/40">
-                  <th className="py-3.5 px-4 font-semibold">User</th>
+                  <th className="py-3.5 px-4 font-semibold">Account Ref</th>
                   <th className="py-3.5 px-4 font-semibold">Status</th>
-                  <th className="py-3.5 px-4 font-semibold">Habits</th>
-                  <th className="py-3.5 px-4 font-semibold">Today</th>
+                  <th className="py-3.5 px-4 font-semibold">Usage Counts</th>
+                  <th className="py-3.5 px-4 font-semibold">Today's Rate</th>
                   <th className="py-3.5 px-4 font-semibold">Last Login / Activity</th>
-                  <th className="py-3.5 px-4 font-semibold text-right">Actions</th>
+                  <th className="py-3.5 px-4 font-semibold text-right">Admin Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 text-sm">
                 {isLoading && users.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-slate-400 text-xs">
-                      Loading users...
+                      Loading account status...
                     </td>
                   </tr>
                 ) : filteredUsers.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-slate-400 text-xs">
-                      No matching users found.
+                      No matching accounts found.
                     </td>
                   </tr>
                 ) : (
@@ -298,15 +283,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-slate-900 dark:text-white">
-                              {u.name}
+                              User #{u.id}
                             </span>
                             {u.role === 'ADMIN' && (
                               <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase rounded bg-indigo-500/15 text-indigo-500">
                                 Admin
                               </span>
                             )}
+                            {isSelf && (
+                              <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                                You
+                              </span>
+                            )}
                           </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">{u.email}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            Joined {formatTimestamp(u.createdAt)}
+                          </p>
                         </td>
 
                         <td className="py-3.5 px-4">
@@ -345,21 +337,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400">
                           <div>Login: {formatTimestamp(u.lastLoginAt)}</div>
                           <div className="text-[11px] text-slate-400 mt-0.5">
-                            Check-in: {u.lastActivityDate || 'None yet'}
+                            Last activity: {u.lastActivityDate || 'None yet'}
                           </div>
                         </td>
 
                         <td className="py-3.5 px-4">
                           <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              onClick={() => handleInspectUser(u)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-100 dark:bg-slate-700/60 hover:bg-indigo-500 hover:text-white transition"
-                              title="Inspect User Habits"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>Habits</span>
-                            </button>
-
                             <button
                               onClick={() => handleToggleRole(u)}
                               disabled={isSelf || actionUserId === u.id}
@@ -387,8 +370,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 isSelf
                                   ? 'Cannot deactivate yourself'
                                   : u.active
-                                  ? 'Deactivate user'
-                                  : 'Activate user'
+                                  ? 'Deactivate account'
+                                  : 'Activate account'
                               }
                             >
                               <Power className="w-3.5 h-3.5" />
@@ -404,84 +387,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       </main>
-
-      {/* Inspect User Habits Modal */}
-      {inspectingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-700">
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                  {inspectingUser.name} — Habit Status
-                </h2>
-                <p className="text-xs text-slate-400">
-                  {inspectingUser.email} · {STATUS_BADGE[inspectingUser.activityStatus].label}
-                </p>
-              </div>
-              <button
-                onClick={() => setInspectingUser(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 max-h-96 overflow-y-auto space-y-3">
-              {isLoadingHabits ? (
-                <p className="text-center text-xs text-slate-400 py-8">Loading user habits...</p>
-              ) : userHabits.length === 0 ? (
-                <p className="text-center text-xs text-slate-400 py-8">
-                  This user has not created any habits yet.
-                </p>
-              ) : (
-                userHabits.map((item) => (
-                  <div
-                    key={item.habit.id}
-                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 flex items-center justify-between gap-4"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: item.habit.color || '#10B981' }}
-                        />
-                        <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
-                          {item.habit.name}
-                        </span>
-                        {item.habit.archived && (
-                          <span className="px-1.5 py-0.5 text-[10px] rounded bg-amber-500/15 text-amber-500 font-semibold">
-                            Archived
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-400 mt-1">
-                        {item.habit.frequencyType} · {item.totalCompletedDays} completed days ·{' '}
-                        {item.completionRate}% rate
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0 text-xs">
-                      <span className="inline-flex items-center gap-1 font-semibold text-orange-500">
-                        <Flame className="w-3.5 h-3.5 fill-current" />
-                        {item.currentStreak}d (best {item.longestStreak}d)
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-md font-semibold ${
-                          item.completedToday
-                            ? 'bg-emerald-500/15 text-emerald-500'
-                            : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
-                        }`}
-                      >
-                        {item.completedToday ? 'Done Today' : 'Pending'}
-                      </span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

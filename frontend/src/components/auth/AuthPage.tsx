@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../api/client';
-import { Activity, Lock, Mail, User, AlertCircle, ArrowRight } from 'lucide-react';
+import { Activity, Lock, Mail, User, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
+
+type AuthMode = 'login' | 'register' | 'admin';
 
 export const AuthPage: React.FC = () => {
   const { login, register, isLoading } = useAuth();
-  const [isLogin, setIsLogin] = useState<boolean>(true);
+  const [mode, setMode] = useState<AuthMode>('login');
   const [name, setName] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
@@ -31,8 +33,10 @@ export const AuthPage: React.FC = () => {
     setError(null);
 
     try {
-      if (isLogin) {
+      if (mode === 'login') {
         await login(email, password);
+      } else if (mode === 'admin') {
+        await login(email, password, true);
       } else {
         if (!name.trim()) {
           setError('Name is required');
@@ -66,11 +70,11 @@ export const AuthPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setIsLogin(true);
+                setMode('login');
                 setError(null);
               }}
-              className={`flex-1 py-2 text-sm font-medium rounded-lg transition-all ${
-                isLogin
+              className={`flex-1 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
+                mode === 'login'
                   ? 'bg-emerald-500 text-white shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
@@ -80,18 +84,40 @@ export const AuthPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setIsLogin(false);
+                setMode('register');
                 setError(null);
               }}
-              className={`flex-1 py-2 text-sm font-medium rounded-lg transition-all ${
-                !isLogin
+              className={`flex-1 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
+                mode === 'register'
                   ? 'bg-emerald-500 text-white shadow-sm'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               Sign Up
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('admin');
+                setError(null);
+              }}
+              className={`flex-1 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-1 ${
+                mode === 'admin'
+                  ? 'bg-indigo-500 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Admin</span>
+            </button>
           </div>
+
+          {mode === 'admin' && (
+            <div className="mb-5 p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 mt-0.5 shrink-0 text-indigo-400" />
+              <span>Administrator sign-in to monitor user activity, habits, and account status.</span>
+            </div>
+          )}
 
           {error && (
             <div className="mb-5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-sm flex items-start gap-2.5">
@@ -101,7 +127,7 @@ export const AuthPage: React.FC = () => {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {!isLogin && (
+            {mode === 'register' && (
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                   Full Name
@@ -158,13 +184,23 @@ export const AuthPage: React.FC = () => {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full mt-2 py-3 px-4 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white font-medium rounded-xl shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition duration-150"
+              className={`w-full mt-2 py-3 px-4 disabled:opacity-50 text-white font-medium rounded-xl shadow-lg flex items-center justify-center gap-2 transition duration-150 ${
+                mode === 'admin'
+                  ? 'bg-indigo-500 hover:bg-indigo-600 shadow-indigo-500/25'
+                  : 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-500/25'
+              }`}
             >
               {isLoading ? (
                 <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
               ) : (
                 <>
-                  <span>{isLogin ? 'Sign In' : 'Create Account'}</span>
+                  <span>
+                    {mode === 'admin'
+                      ? 'Sign In as Admin'
+                      : mode === 'login'
+                      ? 'Sign In'
+                      : 'Create Account'}
+                  </span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}

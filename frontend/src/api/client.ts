@@ -26,11 +26,58 @@ export interface ApiResponse<T> {
   timestamp: string;
 }
 
+export type UserRole = 'USER' | 'ADMIN';
+
 export interface User {
   id: number;
   email: string;
   name: string;
+  role?: UserRole;
+  active?: boolean;
   createdAt: string;
+  lastLoginAt?: string | null;
+}
+
+export type ActivityStatus = 'ACTIVE_TODAY' | 'RECENTLY_ACTIVE' | 'IDLE' | 'DEACTIVATED';
+
+export interface AdminOverview {
+  totalUsers: number;
+  activeUsers: number;
+  inactiveUsers: number;
+  adminUsers: number;
+  activeTodayUsers: number;
+  totalHabits: number;
+  activeHabits: number;
+  totalCheckInsToday: number;
+  totalCompletedCheckIns: number;
+}
+
+export interface AdminUserStatus {
+  id: number;
+  name: string;
+  email: string;
+  role: UserRole;
+  active: boolean;
+  activityStatus: ActivityStatus;
+  createdAt: string;
+  lastLoginAt?: string | null;
+  lastActivityDate?: string | null;
+  totalHabits: number;
+  activeHabits: number;
+  archivedHabits: number;
+  todayScheduledCount: number;
+  todayCompletedCount: number;
+  todayCompletionRate: number;
+  totalCompletedLogs: number;
+}
+
+export interface AdminUserHabit {
+  habit: Habit;
+  completedToday: boolean;
+  currentStreak: number;
+  longestStreak: number;
+  totalCompletedDays: number;
+  completionRate: number;
 }
 
 export interface AuthResponse {
@@ -301,5 +348,26 @@ export const api = {
       const query = params.toString() ? `?${params.toString()}` : '';
       return request<HeatmapResponse>(`/dashboard/heatmap${query}`);
     },
+  },
+  admin: {
+    overview: () => request<AdminOverview>('/admin/overview'),
+    users: (search?: string, status?: string) => {
+      const params = new URLSearchParams();
+      if (search) params.set('search', search);
+      if (status && status !== 'ALL') params.set('status', status);
+      const query = params.toString() ? `?${params.toString()}` : '';
+      return request<AdminUserStatus[]>(`/admin/users${query}`);
+    },
+    userHabits: (userId: number) => request<AdminUserHabit[]>(`/admin/users/${userId}/habits`),
+    updateStatus: (userId: number, active: boolean) =>
+      request<User>(`/admin/users/${userId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active }),
+      }),
+    updateRole: (userId: number, role: UserRole) =>
+      request<User>(`/admin/users/${userId}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      }),
   },
 };

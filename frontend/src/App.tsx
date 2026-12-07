@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AuthPage } from './components/auth/AuthPage';
 import { Navbar } from './components/layout/Navbar';
+import { AdminDashboard } from './components/admin/AdminDashboard';
 import { HabitCard } from './components/habits/HabitCard';
 import { HabitModal } from './components/habits/HabitModal';
 import { WeeklyChart } from './components/dashboard/WeeklyChart';
@@ -17,7 +18,17 @@ function formatLocalDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-const DashboardContent: React.FC = () => {
+interface DashboardContentProps {
+  isDark: boolean;
+  onToggleTheme: () => void;
+  onSwitchView?: (view: 'admin' | 'habits') => void;
+}
+
+const DashboardContent: React.FC<DashboardContentProps> = ({
+  isDark,
+  onToggleTheme,
+  onSwitchView,
+}) => {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [activeTab, setActiveTab] = useState<'today' | 'all' | 'archived'>('today');
@@ -36,23 +47,6 @@ const DashboardContent: React.FC = () => {
   const heatmapRequestIdRef = useRef(0);
   const retryTimeoutRef = useRef<number | null>(null);
   const retryAttemptRef = useRef(0);
-
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    return (
-      localStorage.getItem('theme') === 'dark' ||
-      (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)
-    );
-  });
-
-  useEffect(() => {
-    if (isDark) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
-    }
-  }, [isDark]);
 
   const clearRetryTimeout = useCallback(() => {
     if (retryTimeoutRef.current !== null) {
@@ -225,7 +219,9 @@ const DashboardContent: React.FC = () => {
       <Navbar
         onNewHabit={openCreateModal}
         isDark={isDark}
-        onToggleTheme={() => setIsDark(!isDark)}
+        onToggleTheme={onToggleTheme}
+        activeView="habits"
+        onSwitchView={onSwitchView}
       />
 
       <main className="flex-1 max-w-5xl mx-auto w-full p-4 sm:p-6 space-y-6">
@@ -450,8 +446,52 @@ const DashboardContent: React.FC = () => {
 };
 
 export function App() {
-  const { isAuthenticated } = useAuth();
-  return isAuthenticated ? <DashboardContent /> : <AuthPage />;
+  const { isAuthenticated, isAdmin } = useAuth();
+  const [activeView, setActiveView] = useState<'admin' | 'habits'>(() =>
+    isAdmin ? 'admin' : 'habits'
+  );
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    return (
+      localStorage.getItem('theme') === 'dark' ||
+      (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    );
+  });
+
+  useEffect(() => {
+    if (isDark) {
+      document.documentElement.classList.add('dark');
+      localStorage.setItem('theme', 'dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+      localStorage.setItem('theme', 'light');
+    }
+  }, [isDark]);
+
+  useEffect(() => {
+    setActiveView(isAdmin ? 'admin' : 'habits');
+  }, [isAdmin]);
+
+  if (!isAuthenticated) {
+    return <AuthPage />;
+  }
+
+  if (isAdmin && activeView === 'admin') {
+    return (
+      <AdminDashboard
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((prev) => !prev)}
+        onSwitchView={setActiveView}
+      />
+    );
+  }
+
+  return (
+    <DashboardContent
+      isDark={isDark}
+      onToggleTheme={() => setIsDark((prev) => !prev)}
+      onSwitchView={isAdmin ? setActiveView : undefined}
+    />
+  );
 }
 
 export default function Root() {

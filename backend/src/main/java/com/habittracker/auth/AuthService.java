@@ -6,6 +6,7 @@ import com.habittracker.auth.dto.RegisterRequest;
 import com.habittracker.security.CustomUserDetailsService;
 import com.habittracker.security.JwtService;
 import com.habittracker.security.UserPrincipal;
+import com.habittracker.user.Role;
 import com.habittracker.user.User;
 import com.habittracker.user.UserMapper;
 import com.habittracker.user.UserRepository;
@@ -19,6 +20,8 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
 
 @Service
 @RequiredArgsConstructor
@@ -37,10 +40,14 @@ public class AuthService {
             throw new IllegalArgumentException("An account with this email already exists");
         }
 
+        Instant now = Instant.now();
         User user = User.builder()
                 .email(request.getEmail().toLowerCase().trim())
                 .name(request.getName().trim())
                 .passwordHash(passwordEncoder.encode(request.getPassword()))
+                .role(Role.USER)
+                .active(true)
+                .lastLoginAt(now)
                 .build();
 
         User savedUser = userRepository.save(user);
@@ -58,7 +65,7 @@ public class AuthService {
                 .build();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResponse login(LoginRequest request) {
         String normalizedEmail = request.getEmail().toLowerCase().trim();
         Authentication authentication;
@@ -70,14 +77,20 @@ public class AuthService {
             throw new BadCredentialsException("Invalid email or password");
         }
 
+        Instant now = Instant.now();
+
         if (authentication != null && authentication.getPrincipal() instanceof UserPrincipal principal) {
+            userRepository.updateLastLoginAt(principal.getId(), now);
             String accessToken = jwtService.generateAccessToken(principal, principal.getId());
             String refreshToken = jwtService.generateRefreshToken(principal, principal.getId());
             UserDto userDto = UserDto.builder()
                     .id(principal.getId())
                     .email(principal.getEmail())
                     .name(principal.getName())
+                    .role(principal.getRole())
+                    .active(principal.isActive())
                     .createdAt(principal.getCreatedAt())
+                    .lastLoginAt(now)
                     .build();
 
             return AuthResponse.builder()
@@ -91,6 +104,8 @@ public class AuthService {
 
         User user = userRepository.findByEmail(normalizedEmail)
                 .orElseThrow(() -> new BadCredentialsException("Invalid email or password"));
+        user.setLastLoginAt(now);
+        userRepository.save(user);
 
         UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
         String accessToken = jwtService.generateAccessToken(userDetails, user.getId());

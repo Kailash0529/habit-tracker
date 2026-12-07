@@ -38,6 +38,14 @@ services:
         generateValue: true
       - key: CORS_ALLOWED_ORIGINS
         value: "*"
+      - key: ADMIN_SEED_ENABLED
+        value: "true"
+      - key: ADMIN_EMAIL
+        value: admin@habittracker.local
+      - key: ADMIN_PASSWORD
+        value: Admin@123456
+      - key: ADMIN_NAME
+        value: System Admin
 
 databases:
   # Managed PostgreSQL

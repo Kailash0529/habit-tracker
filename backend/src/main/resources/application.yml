@@ -25,3 +25,8 @@ app:
     refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000} # 7 days
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  admin:
+    enabled: ${ADMIN_SEED_ENABLED:true}
+    email: ${ADMIN_EMAIL:admin@habittracker.local}
+    password: ${ADMIN_PASSWORD:Admin@123456}
+    name: ${ADMIN_NAME:System Admin}

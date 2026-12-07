@@ -5,8 +5,9 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
+  isAdmin: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, requireAdmin?: boolean) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => void;
 }
@@ -36,10 +37,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, []);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string, requireAdmin = false) => {
     setIsLoading(true);
     try {
       const response = await api.auth.login({ email, password });
+      if (requireAdmin && response.user.role !== 'ADMIN') {
+        throw new Error('This account does not have administrator privileges.');
+      }
       setToken(response.accessToken);
       setTokenState(response.accessToken);
       setUser(response.user);
@@ -75,6 +79,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         token,
         isAuthenticated: !!token,
+        isAdmin: user?.role === 'ADMIN',
         isLoading,
         login,
         register,

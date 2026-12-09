@@ -25,22 +25,50 @@ interface DashboardContentProps {
   onSwitchView?: (view: 'admin' | 'habits') => void;
 }
 
+function readCachedJson<T>(key: string | null): T | null {
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedJson(key: string | null, value: unknown): void {
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 const DashboardContent: React.FC<DashboardContentProps> = ({
   isDark,
   onToggleTheme,
   onSwitchView,
 }) => {
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [habits, setHabits] = useState<Habit[]>([]);
+  const { user } = useAuth();
+  const cachePrefix = user?.id ? `habit_cache_${user.id}` : null;
+
+  const [summary, setSummary] = useState<DashboardSummary | null>(() =>
+    readCachedJson<DashboardSummary>(cachePrefix ? `${cachePrefix}_summary` : null)
+  );
+  const [habits, setHabits] = useState<Habit[]>(() =>
+    readCachedJson<Habit[]>(cachePrefix ? `${cachePrefix}_habits` : null) || []
+  );
   const [activeTab, setActiveTab] = useState<'today' | 'all' | 'archived'>('today');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
-  const [isLoadingData, setIsLoadingData] = useState(true);
+  const [isLoadingData, setIsLoadingData] = useState(() => !summary);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Heatmap state
-  const [heatmapData, setHeatmapData] = useState<HeatmapResponse | null>(null);
+  const [heatmapData, setHeatmapData] = useState<HeatmapResponse | null>(() =>
+    readCachedJson<HeatmapResponse>(cachePrefix ? `${cachePrefix}_heatmap` : null)
+  );
   const [selectedHabitForHeatmap, setSelectedHabitForHeatmap] = useState<number | 'all'>('all');
   const [heatmapYear, setHeatmapYear] = useState<number>(new Date().getFullYear());
   const [clickedDay, setClickedDay] = useState<HeatmapDay | null>(null);
@@ -70,6 +98,10 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
       if (requestId !== dataRequestIdRef.current) return;
       setSummary(sum);
       setHabits(habitList);
+      if (activeTab !== 'archived' && cachePrefix) {
+        writeCachedJson(`${cachePrefix}_summary`, sum);
+        writeCachedJson(`${cachePrefix}_habits`, habitList);
+      }
       setLoadError(null);
       retryAttemptRef.current = 0;
       setIsLoadingData(false);
@@ -92,7 +124,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
         }, delay);
       }
     }
-  }, [activeTab, clearRetryTimeout]);
+  }, [activeTab, cachePrefix, clearRetryTimeout]);
 
   const loadHeatmap = useCallback(async () => {
     const requestId = ++heatmapRequestIdRef.current;
@@ -114,11 +146,14 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
       }
       if (requestId !== heatmapRequestIdRef.current) return;
       setHeatmapData(response);
+      if (selectedHabitForHeatmap === 'all' && heatmapYear === currentYear && cachePrefix) {
+        writeCachedJson(`${cachePrefix}_heatmap`, response);
+      }
     } catch (err) {
       if (requestId !== heatmapRequestIdRef.current) return;
       console.error('Failed to load heatmap data', err);
     }
-  }, [selectedHabitForHeatmap, heatmapYear]);
+  }, [selectedHabitForHeatmap, heatmapYear, cachePrefix]);
 
   useEffect(() => {
     loadData();
@@ -142,10 +177,38 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
 
   const handleToggleCheckIn = async (habitId: number, completed: boolean, note?: string) => {
     const today = formatLocalDate(new Date());
+    const previousSummary = summary;
+
+    // Optimistically update UI immediately for instant feedback
+    if (summary) {
+      const updatedTodayHabits = summary.todayHabits.map((item) => {
+        if (item.habit.id !== habitId) return item;
+        const streakDelta = completed && !item.completedToday ? 1 : !completed && item.completedToday ? -1 : 0;
+        return {
+          ...item,
+          completedToday: completed,
+          noteToday: note !== undefined ? note : item.noteToday,
+          currentStreak: Math.max(0, item.currentStreak + streakDelta),
+        };
+      });
+      const completedCount = updatedTodayHabits.filter((item) => item.completedToday).length;
+      const scheduledCount = summary.todayScheduledCount;
+      const rate =
+        scheduledCount > 0 ? Math.round((completedCount / scheduledCount) * 1000) / 10 : 0;
+      const optimisticSummary: DashboardSummary = {
+        ...summary,
+        todayHabits: updatedTodayHabits,
+        todayCompletedCount: completedCount,
+        overallCompletionRate: rate,
+      };
+      setSummary(optimisticSummary);
+    }
+
     try {
       await api.habits.checkIn(habitId, today, completed, note);
       await Promise.all([loadData(), loadHeatmap()]);
     } catch (err: any) {
+      setSummary(previousSummary);
       alert(err.message || 'Check-in failed');
     }
   };

@@ -67,8 +67,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    const currentUserId = user?.id;
     removeToken();
     localStorage.removeItem('user');
+    if (currentUserId) {
+      localStorage.removeItem(`habit_cache_${currentUserId}_summary`);
+      localStorage.removeItem(`habit_cache_${currentUserId}_habits`);
+      localStorage.removeItem(`habit_cache_${currentUserId}_heatmap`);
+    }
     setTokenState(null);
     setUser(null);
   };

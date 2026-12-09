@@ -74,6 +74,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.removeItem(`habit_cache_${currentUserId}_summary`);
       localStorage.removeItem(`habit_cache_${currentUserId}_habits`);
       localStorage.removeItem(`habit_cache_${currentUserId}_heatmap`);
+      localStorage.removeItem(`admin_cache_${currentUserId}_overview`);
+      localStorage.removeItem(`admin_cache_${currentUserId}_users`);
     }
     setTokenState(null);
     setUser(null);

@@ -58,17 +58,42 @@ function formatTimestamp(iso?: string | null): string {
   });
 }
 
+function readCachedAdmin<T>(key: string | null): T | null {
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedAdmin(key: string | null, value: unknown): void {
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   isDark,
   onToggleTheme,
   onSwitchView,
 }) => {
   const { user: currentUser } = useAuth();
-  const [overview, setOverview] = useState<AdminOverview | null>(null);
-  const [users, setUsers] = useState<AdminUserStatus[]>([]);
+  const cachePrefix = currentUser?.id ? `admin_cache_${currentUser.id}` : null;
+
+  const [overview, setOverview] = useState<AdminOverview | null>(() =>
+    readCachedAdmin<AdminOverview>(cachePrefix ? `${cachePrefix}_overview` : null)
+  );
+  const [users, setUsers] = useState<AdminUserStatus[]>(() =>
+    readCachedAdmin<AdminUserStatus[]>(cachePrefix ? `${cachePrefix}_users` : null) || []
+  );
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ActivityStatus>('ALL');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !overview);
   const [error, setError] = useState<string | null>(null);
   const [actionUserId, setActionUserId] = useState<number | null>(null);
 
@@ -81,13 +106,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ]);
       setOverview(overviewRes);
       setUsers(usersRes);
+      if (cachePrefix) {
+        writeCachedAdmin(`${cachePrefix}_overview`, overviewRes);
+        writeCachedAdmin(`${cachePrefix}_users`, usersRes);
+      }
       setError(null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load admin status data');
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [cachePrefix]);
 
   useEffect(() => {
     loadAdminData();

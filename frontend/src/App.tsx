@@ -178,12 +178,14 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
   const handleToggleCheckIn = async (habitId: number, completed: boolean, note?: string) => {
     const today = formatLocalDate(new Date());
     const previousSummary = summary;
+    const previousHeatmap = heatmapData;
 
-    // Optimistically update UI immediately for instant feedback
+    // Optimistically update summary & heatmap immediately for 0ms feedback
     if (summary) {
       const updatedTodayHabits = summary.todayHabits.map((item) => {
         if (item.habit.id !== habitId) return item;
-        const streakDelta = completed && !item.completedToday ? 1 : !completed && item.completedToday ? -1 : 0;
+        const streakDelta =
+          completed && !item.completedToday ? 1 : !completed && item.completedToday ? -1 : 0;
         return {
           ...item,
           completedToday: completed,
@@ -202,13 +204,38 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
         overallCompletionRate: rate,
       };
       setSummary(optimisticSummary);
+      if (cachePrefix) {
+        writeCachedJson(`${cachePrefix}_summary`, optimisticSummary);
+      }
+
+      if (heatmapData && (selectedHabitForHeatmap === 'all' || selectedHabitForHeatmap === habitId)) {
+        const delta = completed ? 1 : -1;
+        const updatedDays = heatmapData.days.map((d) => {
+          if (d.date !== today) return d;
+          const nextCompleted = Math.max(0, Math.min(d.scheduledCount, d.completedCount + delta));
+          const pct = d.scheduledCount > 0 ? (nextCompleted / d.scheduledCount) * 100 : 0;
+          const nextLevel =
+            pct <= 0 ? 0 : pct <= 25 ? 1 : pct <= 50 ? 2 : pct <= 75 ? 3 : 4;
+          return { ...d, completedCount: nextCompleted, level: nextLevel };
+        });
+        const optimisticHeatmap: HeatmapResponse = { ...heatmapData, days: updatedDays };
+        setHeatmapData(optimisticHeatmap);
+        if (selectedHabitForHeatmap === 'all' && cachePrefix) {
+          writeCachedJson(`${cachePrefix}_heatmap`, optimisticHeatmap);
+        }
+      }
     }
 
     try {
       await api.habits.checkIn(habitId, today, completed, note);
-      await Promise.all([loadData(), loadHeatmap()]);
+      // Sync full summary & heatmap in background without blocking the check button
+      void Promise.all([loadData(), loadHeatmap()]);
     } catch (err: any) {
       setSummary(previousSummary);
+      setHeatmapData(previousHeatmap);
+      if (cachePrefix && previousSummary) {
+        writeCachedJson(`${cachePrefix}_summary`, previousSummary);
+      }
       alert(err.message || 'Check-in failed');
     }
   };
